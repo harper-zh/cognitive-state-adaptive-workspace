@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tempo · Cognitive-State-Adaptive Workspace (RQ2 Prototype)</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Header: System Identity, Cognitive State Switcher, Co-Control Controls -->
+    <header class="topbar">
+      <div class="brand-group">
+        <div class="brand-mark" aria-hidden="true">T</div>
+        <div class="brand-text">
+          <div class="brand-title-row">
+            <span class="brand-name">Tempo</span>
+            <span class="brand-badge">RQ2 Prototype</span>
+          </div>
+          <span class="brand-subtitle" id="taskTitleDisplay">PRD: Dayweave — Adaptive Day-Planning App</span>
+        </div>
+      </div>
+
+      <!-- 5 Cognitive States Bar (Non-linear: jump freely or follow AI proposal) -->
+      <nav class="state-switcher" aria-label="Cognitive States" id="stateSwitcher"></nav>
+
+      <!-- Co-Control & Utility Actions -->
+      <div class="topbar-actions">
+        <div class="control-pill-group" title="Adaptation Initiative Mode">
+          <label for="initiativeSelect" class="sr-only">Initiative</label>
+          <select id="initiativeSelect" class="compact-select">
+            <option value="propose">Co-Control: Propose</option>
+            <option value="auto">Co-Control: Auto</option>
+            <option value="manual">Co-Control: Manual</option>
+          </select>
+        </div>
+        <button id="lockViewBtn" class="ghost-btn" title="Lock current cognitive view against automatic or proposed shifts">
+          <span id="lockIcon">🔓</span> <span id="lockLabel">Unlocked</span>
+        </button>
+        <button id="undoShiftBtn" class="ghost-btn" disabled title="Undo last interface transition">
+          ↩ Undo Shift
+        </button>
+        <div class="divider-v"></div>
+        <button id="demoWalkthroughBtn" class="ghost-btn" title="Load preset walkthrough scenarios">
+          Scenarios ▾
+        </button>
+        <button id="apiSettingsBtn" class="ghost-btn" title="Configure GPT-6 API or Simulation Mode">
+          <span class="status-dot" id="apiStatusDot"></span>
+          <span id="apiStatusLabel">Simulation</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Mixed-Initiative Adaptation Proposal Banner (Hidden unless AI proposes a shift) -->
+    <div id="proposalBanner" class="proposal-banner hidden" role="status" aria-live="polite"></div>
+
+    <!-- Scenario Quick-Jump Bar (Optional helper for portfolio demo recording) -->
+    <div id="scenarioDrawer" class="scenario-drawer hidden"></div>
+
+    <!-- Main Body: Adaptive Workspace (Left/Center) + Shared State Representation (Right) -->
+    <div class="workspace-grid" id="workspaceGrid">
+      <!-- Primary Adaptive Stage (Reconfigures across Diverge / Converge / Refine / Overview) -->
+      <main class="stage-container" id="stageContainer">
+        <div id="stageContent" class="stage-content"></div>
+
+        <!-- Unified Multimodal Input Dock (Adapts placeholder, scope badge, and actions per state) -->
+        <section class="input-dock" id="inputDock">
+          <div class="dock-context-row" id="dockContextRow"></div>
+          <div id="attachedImagePreview" class="attached-image-preview hidden"></div>
+          <div class="dock-main-row">
+            <button id="micBtn" class="mic-btn" title="Hold or click to speak (Voice Input)">
+              <span class="mic-glyph">🎙</span>
+              <span id="micBtnLabel">Speak</span>
+            </button>
+            <button id="attachImgBtn" class="icon-btn" title="Attach image or whiteboard sketch">
+              🖼 Sketch
+            </button>
+            <input type="file" id="imageFileInput" accept="image/*" class="hidden" />
+            <textarea
+              id="promptInput"
+              class="prompt-input"
+              rows="2"
+              placeholder="Speak or type freely to capture raw ideas, upload a whiteboard sketch, or ask a question..."
+            ></textarea>
+            <button id="sendPromptBtn" class="primary-btn">Send</button>
+          </div>
+          <div class="dock-footer-row">
+            <span id="speechStatusText" class="muted-hint">Voice ready (Web Speech API · <button id="speechLangBtn" class="inline-link-btn">en-US</button>) · Or click <button id="loadSampleSketchBtn" class="inline-link-btn">attach sample whiteboard sketch</button></span>
+            <span id="llmBusyIndicator" class="busy-indicator hidden">Inferring cognitive state & updating workspace…</span>
+          </div>
+        </section>
+      </main>
+
+      <!-- Isolated Side-Trip Drawer (Slides out alongside current context without polluting main history) -->
+      <aside id="sideTripDrawer" class="sidetrip-drawer hidden" aria-label="Side-trip Knowledge Branch"></aside>
+
+      <!-- Shared Representation Panel (RQ2a: Cognitive State Signal + Locked Commitments + Open Issues + Memory) -->
+      <aside id="sharedRepPanel" class="shared-rep-panel" aria-label="Shared Representation">
+        <div class="rep-header">
+          <div class="rep-header-titles">
+            <h2 class="rep-title">Shared State</h2>
+            <span class="rep-caption">Inspectable & co-editable</span>
+          </div>
+          <button id="toggleRepCollapseBtn" class="icon-btn small" title="Collapse or expand Shared Representation panel">⇥</button>
+        </div>
+        <div id="repBody" class="rep-body"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- API Settings Modal -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Model & Voice Settings</h3>
+        <button id="closeSettingsBtn" class="icon-btn small">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-row">
+          <label class="checkbox-label">
+            <input type="checkbox" id="useLiveApiCheckbox" />
+            <span>Use Live GPT-6 API (uncheck for built-in interactive simulation)</span>
+          </label>
+        </div>
+        <div class="form-grid">
+          <div class="form-field full">
+            <label for="baseUrlInput">API Base URL</label>
+            <input type="text" id="baseUrlInput" placeholder="https://api.openai.com/v1" />
+          </div>
+          <div class="form-field full">
+            <label for="apiKeyInput">API Key</label>
+            <input type="password" id="apiKeyInput" placeholder="sk-..." />
+          </div>
+          <div class="form-field">
+            <label for="endpointModeSelect">Endpoint Mode</label>
+            <select id="endpointModeSelect">
+              <option value="responses">Responses API (/v1/responses)</option>
+              <option value="chat">Chat Completions (/v1/chat/completions)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="reasoningEffortSelect">Reasoning Effort</label>
+            <select id="reasoningEffortSelect">
+              <option value="low">low (fast interactive)</option>
+              <option value="none">none (lowest latency)</option>
+              <option value="medium">medium</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="fastModelInput">State Inference Model (Fast)</label>
+            <input type="text" id="fastModelInput" value="gpt-6-luna" />
+          </div>
+          <div class="form-field">
+            <label for="mainModelInput">Generation Model (Main)</label>
+            <input type="text" id="mainModelInput" value="gpt-6-sol" />
+          </div>
+        </div>
+        <p class="settings-note">
+          Tip: Your GPT-6 family (`gpt-6-luna`, `gpt-6-sol`, `gpt-6-astra`) processes text + image via `/v1/responses` or `/v1/chat/completions` through the local Python proxy (`server.py`), avoiding browser CORS issues. Voice input uses the browser's native Web Speech API.
+        </p>
+        <div id="testApiResult" class="test-api-result hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button id="testApiBtn" class="ghost-btn">Test API Connection</button>
+        <button id="saveSettingsBtn" class="primary-btn">Save Settings</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
