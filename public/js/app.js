@@ -5,7 +5,7 @@
  */
 
 import { store } from "./state.js";
-import { processUserTurn, testApiConnection } from "./api.js";
+import { processUserTurn } from "./api.js";
 import { SpeechController } from "./speech.js";
 import {
   renderTopControls,
@@ -185,35 +185,6 @@ function handleImageFile(file) {
     renderDockContext(store);
   };
   reader.readAsDataURL(file);
-}
-
-/* ---------------- Settings Modal ---------------- */
-function openSettingsModal() {
-  const modal = document.getElementById("settingsModal");
-  if (!modal) return;
-  const s = store.settings;
-  document.getElementById("useLiveApiCheckbox").checked = Boolean(s.useLiveApi);
-  document.getElementById("baseUrlInput").value = s.baseUrl || "https://api.openai.com/v1";
-  document.getElementById("apiKeyInput").value = s.apiKey || "";
-  document.getElementById("endpointModeSelect").value = s.endpointMode || "responses";
-  document.getElementById("reasoningEffortSelect").value = s.reasoningEffort || "low";
-  document.getElementById("fastModelInput").value = s.fastModel || "gpt-6-luna";
-  document.getElementById("mainModelInput").value = s.mainModel || "gpt-6-sol";
-  const testBox = document.getElementById("testApiResult");
-  testBox.classList.add("hidden");
-  modal.classList.remove("hidden");
-}
-
-function readModalFormSettings() {
-  return {
-    useLiveApi: document.getElementById("useLiveApiCheckbox").checked,
-    baseUrl: document.getElementById("baseUrlInput").value.trim() || "https://api.openai.com/v1",
-    apiKey: document.getElementById("apiKeyInput").value.trim(),
-    endpointMode: document.getElementById("endpointModeSelect").value,
-    reasoningEffort: document.getElementById("reasoningEffortSelect").value,
-    fastModel: document.getElementById("fastModelInput").value.trim() || "gpt-6-luna",
-    mainModel: document.getElementById("mainModelInput").value.trim() || "gpt-6-sol",
-  };
 }
 
 /* ---------------- Delegated Click & Input Handlers ---------------- */
@@ -596,32 +567,6 @@ function setupEventListeners() {
     },
     true
   );
-
-  // Settings Modal controls
-  document.getElementById("apiSettingsBtn")?.addEventListener("click", openSettingsModal);
-  document.getElementById("closeSettingsBtn")?.addEventListener("click", () => {
-    document.getElementById("settingsModal")?.classList.add("hidden");
-  });
-
-  document.getElementById("saveSettingsBtn")?.addEventListener("click", () => {
-    store.updateSettings(readModalFormSettings());
-    document.getElementById("settingsModal")?.classList.add("hidden");
-  });
-
-  document.getElementById("testApiBtn")?.addEventListener("click", async () => {
-    const testBox = document.getElementById("testApiResult");
-    const candidate = readModalFormSettings();
-    testBox.className = "test-api-result";
-    testBox.textContent = `Testing ${candidate.fastModel} via ${candidate.endpointMode}…`;
-    try {
-      const out = await testApiConnection(candidate);
-      testBox.classList.add("ok");
-      testBox.textContent = `Connected ✓ Response: ${out.slice(0, 120)}`;
-    } catch (err) {
-      testBox.classList.add("err");
-      testBox.textContent = `Connection failed: ${err.message.slice(0, 180)}`;
-    }
-  });
 }
 
 // Initialize app

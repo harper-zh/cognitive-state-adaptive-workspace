@@ -10,7 +10,6 @@ import {
   SCENARIO_CHECKPOINTS,
 } from "./presets.js";
 
-const STORAGE_SETTINGS_KEY = "tempo_rq2_api_settings_v1";
 const STORAGE_MEMORY_KEY = "tempo_rq2_long_term_memory_v1";
 
 function loadJson(key, fallback) {
@@ -36,15 +35,6 @@ export const store = {
   repCollapsed: false,
   attachedImage: null, // { name, dataUrl }
   busy: false,
-  settings: loadJson(STORAGE_SETTINGS_KEY, {
-    useLiveApi: false,
-    baseUrl: "https://api.openai.com/v1",
-    apiKey: "",
-    endpointMode: "responses", // "responses" | "chat"
-    reasoningEffort: "low",
-    fastModel: "gpt-6-luna",
-    mainModel: "gpt-6-sol",
-  }),
   listeners: new Set(),
 
   subscribe(fn) {
@@ -56,12 +46,6 @@ export const store = {
     for (const fn of this.listeners) {
       fn(this);
     }
-  },
-
-  updateSettings(patch) {
-    this.settings = { ...this.settings, ...patch };
-    saveJson(STORAGE_SETTINGS_KEY, this.settings);
-    this.notify();
   },
 
   addMemory(itemText) {

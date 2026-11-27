@@ -1,11 +1,8 @@
 /**
- * Dual-mode AI Engine for Tempo (RQ2 Prototype):
- * 1. Live GPT-6 API mode via local Python CORS proxy (/api/proxy):
- *    - Supports both `/v1/responses` and `/v1/chat/completions`
- *    - Uses fast model (`gpt-6-luna`) for cognitive state inference and
- *      main model (`gpt-6-sol` / `gpt-6-astra`) for grounded generation
- *    - Supports base64 / SVG rasterized image inputs
- * 2. Context-aware local simulation mode (zero-config fallback for offline testing & rehearsal)
+ * Backend-configured AI Engine for Tempo (RQ2 Prototype):
+ * - Reads whether OPENAI_API_KEY is configured in server-side `.env` via `/api/status`.
+ * - Never exposes API keys, endpoints, or model forms in the browser UI.
+ * - Falls back automatically to local simulation if `.env` has no API key yet.
  */
 
 async function rasterizeIfSvg(dataUrl) {
@@ -69,68 +66,35 @@ function extractJsonObject(rawText) {
   return JSON.parse(candidate.slice(firstBrace, lastBrace + 1));
 }
 
-export async function callGptEndpoint({ settings, model, systemPrompt, userPrompt, imageDataUrl = null }) {
+async function isServerLiveConfigured() {
+  try {
+    const res = await fetch("/api/status");
+    if (!res.ok) return false;
+    const data = await res.json();
+    return Boolean(data.liveEnabled);
+  } catch {
+    return false;
+  }
+}
+
+async function callBackendLlm({ tier, systemPrompt, userPrompt, imageDataUrl = null }) {
   const cleanImage = await rasterizeIfSvg(imageDataUrl);
-  const mode = settings.endpointMode || "responses";
-  const effort = settings.reasoningEffort || "low";
 
   async function sendOnce(includeReasoning) {
-    let endpointPath;
-    let payload;
-
-    if (mode === "responses") {
-      endpointPath = "/responses";
-      const userContent = [{ type: "input_text", text: userPrompt }];
-      if (cleanImage) {
-        userContent.push({ type: "input_image", image_url: cleanImage });
-      }
-      payload = {
-        model,
-        input: [
-          { role: "system", content: [{ type: "input_text", text: systemPrompt }] },
-          { role: "user", content: userContent },
-        ],
-      };
-      if (includeReasoning && effort) {
-        payload.reasoning = { effort };
-      }
-    } else {
-      endpointPath = "/chat/completions";
-      const userContent = cleanImage
-        ? [
-            { type: "text", text: userPrompt },
-            { type: "image_url", image_url: { url: cleanImage } },
-          ]
-        : userPrompt;
-      payload = {
-        model,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userContent },
-        ],
-      };
-      if (includeReasoning && effort) {
-        payload.reasoning_effort = effort;
-      }
-    }
-
-    const res = await fetch("/api/proxy", {
+    const res = await fetch("/api/llm", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        baseUrl: settings.baseUrl,
-        apiKey: settings.apiKey,
-        endpointPath,
-        payload,
+        tier,
+        systemPrompt,
+        userPrompt,
+        imageDataUrl: cleanImage,
+        includeReasoning,
       }),
     });
-
     const json = await res.json();
     if (!res.ok || !json.ok) {
-      const msg = JSON.stringify(json.error || json);
-      const err = new Error(msg);
-      err.status = res.status;
-      throw err;
+      throw new Error(JSON.stringify(json.error || json));
     }
     return extractTextFromResponseData(json.data);
   }
@@ -138,7 +102,6 @@ export async function callGptEndpoint({ settings, model, systemPrompt, userPromp
   try {
     return await sendOnce(true);
   } catch (err) {
-    // Graceful retry without reasoning parameter if custom proxy rejects it
     if (String(err.message).toLowerCase().includes("reasoning")) {
       return await sendOnce(false);
     }
@@ -146,31 +109,16 @@ export async function callGptEndpoint({ settings, model, systemPrompt, userPromp
   }
 }
 
-export async function testApiConnection(settings) {
-  const text = await callGptEndpoint({
-    settings,
-    model: settings.fastModel || "gpt-6-luna",
-    systemPrompt: "Reply with a short JSON object: {\"ok\": true, \"model_echo\": \"ready\"}",
-    userPrompt: "Ping connection test.",
-  });
-  return text;
-}
-
-/**
- * Main turn processor:
- * Step 1: Fast cognitive state & intent inference (`gpt-6-luna` in live mode)
- * Step 2: Grounded workspace action (`gpt-6-sol` in live mode), strictly respecting Locked Commitments
- */
 export async function processUserTurn({ store, promptText, imageAttachment }) {
   const ws = store.workspace;
-  const settings = store.settings;
   const lockedCommitments = ws.commitments.filter((c) => c.locked).map((c) => c.text);
 
-  if (!settings.useLiveApi) {
+  const liveEnabled = await isServerLiveConfigured();
+  if (!liveEnabled) {
     return runLocalSimulation({ ws, promptText, imageAttachment, lockedCommitments });
   }
 
-  // 1) Fast cognitive-state inference with gpt-6-luna
+  // 1) Fast cognitive-state inference (`FAST_MODEL` in .env, default gpt-6-luna)
   const inferSys = `You are the Cognitive-State & Shared-Ground Monitor of an adaptive knowledge-work environment (RQ2 prototype).
 Infer the user's current cognitive state from their input, selection scope, and workspace context.
 Valid states: "diverge" | "sidetrip" | "converge" | "refine" | "overview".
@@ -197,16 +145,15 @@ Return ONLY valid JSON:
     lockedCommitments,
   });
 
-  const inferRaw = await callGptEndpoint({
-    settings,
-    model: settings.fastModel || "gpt-6-luna",
+  const inferRaw = await callBackendLlm({
+    tier: "fast",
     systemPrompt: inferSys,
     userPrompt: `Workspace context: ${contextDigest}\nUser input: ${promptText || "(Uploaded sketch image)"}`,
     imageDataUrl: imageAttachment?.dataUrl || null,
   });
   const inferObj = extractJsonObject(inferRaw);
 
-  // 2) Main generation with gpt-6-sol tailored to target cognitive mechanism
+  // 2) Main generation (`MAIN_MODEL` in .env, default gpt-6-sol)
   const targetActionState =
     ws.cognitiveState === "sidetrip" && inferObj.inferredState === "sidetrip"
       ? "sidetrip"
@@ -239,9 +186,8 @@ Based on target cognitive mode "${targetActionState}", return ONLY valid JSON wi
 Populate ONLY the field(s) relevant to "${targetActionState}" (leave irrelevant fields empty/null).`;
 
   const currentSec = ws.prdSections.find((s) => s.id === ws.focusedSectionId) || ws.prdSections[0];
-  const genRaw = await callGptEndpoint({
-    settings,
-    model: settings.mainModel || "gpt-6-sol",
+  const genRaw = await callBackendLlm({
+    tier: "main",
     systemPrompt: genSys,
     userPrompt: `Current focused PRD section (${currentSec.id} - ${currentSec.title}):\n"""${currentSec.content}"""\nSelected excerpt: """${ws.selectedExcerpt || ""}"""\nUser input: ${promptText || "Extract structured idea cards and open questions from this sketch."}`,
     imageDataUrl: imageAttachment?.dataUrl || null,
@@ -256,16 +202,11 @@ Populate ONLY the field(s) relevant to "${targetActionState}" (leave irrelevant 
   };
 }
 
-/**
- * Deterministic, responsive local simulation so the prototype works immediately
- * before an API key is entered, while faithfully exercising every RQ2 mechanism.
- */
 async function runLocalSimulation({ ws, promptText, imageAttachment, lockedCommitments }) {
   await new Promise((r) => setTimeout(r, 420));
   const text = (promptText || "").trim();
   const lower = text.toLowerCase();
 
-  // Case A: Image / Whiteboard Sketch attached -> Diverge extraction
   if (imageAttachment) {
     return {
       inferredState: "diverge",
@@ -289,7 +230,6 @@ async function runLocalSimulation({ ws, promptText, imageAttachment, lockedCommi
     };
   }
 
-  // Case B: Selected text in Refine OR explicit rewrite/tighten request
   if (
     ws.selectedExcerpt ||
     /\b(rewrite|tighten|shorten|concise|polish|rephrase|tone|edit|make this)\b/i.test(lower)
@@ -330,7 +270,6 @@ async function runLocalSimulation({ ws, promptText, imageAttachment, lockedCommi
     };
   }
 
-  // Case C: Domain / Technical curiosity question -> Side-trip
   if (
     ws.cognitiveState === "sidetrip" ||
     /\?|^(what|how|why|difference|compare caldav|oauth|sqlite|tauri|ics)\b/i.test(lower)
@@ -352,7 +291,6 @@ async function runLocalSimulation({ ws, promptText, imageAttachment, lockedCommi
     };
   }
 
-  // Case D: Trade-off / decision language -> Converge
   if (/\b(decide|options|versus|vs\.?|trade-?off|choose|which approach)\b/i.test(lower)) {
     return {
       inferredState: "converge",
@@ -385,7 +323,6 @@ async function runLocalSimulation({ ws, promptText, imageAttachment, lockedCommi
     };
   }
 
-  // Case E: Overview / holistic audit
   if (/\b(overview|missing|contradict|whole prd|summary|check all|audit)\b/i.test(lower)) {
     return {
       inferredState: "overview",
@@ -398,7 +335,6 @@ async function runLocalSimulation({ ws, promptText, imageAttachment, lockedCommi
     };
   }
 
-  // Default: Diverge — turn spoken/typed thought into a clean atomic card
   const titleWords = text.split(/\s+/).slice(0, 6).join(" ");
   return {
     inferredState: "diverge",

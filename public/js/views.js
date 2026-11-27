@@ -60,17 +60,6 @@ export function renderTopControls(store, speechRecording) {
     undoBtn.disabled = ws.transitionHistory.length === 0;
   }
 
-  // API Status badge
-  const dot = document.getElementById("apiStatusDot");
-  const label = document.getElementById("apiStatusLabel");
-  if (dot && label) {
-    const isLive = store.settings.useLiveApi && Boolean(store.settings.apiKey);
-    dot.classList.toggle("live", isLive);
-    label.textContent = isLive
-      ? `Live (${store.settings.mainModel || "gpt-6-sol"})`
-      : "Simulation";
-  }
-
   // Mic button visual state
   const micBtn = document.getElementById("micBtn");
   const micLabel = document.getElementById("micBtnLabel");

@@ -24,7 +24,7 @@
       <!-- 5 Cognitive States Bar (Non-linear: jump freely or follow AI proposal) -->
       <nav class="state-switcher" aria-label="Cognitive States" id="stateSwitcher"></nav>
 
-      <!-- Co-Control & Utility Actions -->
+      <!-- Co-Control & Scenario Actions (No API settings exposed in UI) -->
       <div class="topbar-actions">
         <div class="control-pill-group" title="Adaptation Initiative Mode">
           <label for="initiativeSelect" class="sr-only">Initiative</label>
@@ -41,12 +41,8 @@
           ↩ Undo Shift
         </button>
         <div class="divider-v"></div>
-        <button id="demoWalkthroughBtn" class="ghost-btn" title="Load preset walkthrough scenarios">
+        <button id="demoWalkthroughBtn" class="ghost-btn" title="Toggle preset walkthrough checkpoints">
           Scenarios ▾
-        </button>
-        <button id="apiSettingsBtn" class="ghost-btn" title="Configure GPT-6 API or Simulation Mode">
-          <span class="status-dot" id="apiStatusDot"></span>
-          <span id="apiStatusLabel">Simulation</span>
         </button>
       </div>
     </header>
@@ -68,7 +64,7 @@
           <div class="dock-context-row" id="dockContextRow"></div>
           <div id="attachedImagePreview" class="attached-image-preview hidden"></div>
           <div class="dock-main-row">
-            <button id="micBtn" class="mic-btn" title="Hold or click to speak (Voice Input)">
+            <button id="micBtn" class="mic-btn" title="Click to speak (Voice Input)">
               <span class="mic-glyph">🎙</span>
               <span id="micBtnLabel">Speak</span>
             </button>
@@ -105,65 +101,6 @@
         </div>
         <div id="repBody" class="rep-body"></div>
       </aside>
-    </div>
-  </div>
-
-  <!-- API Settings Modal -->
-  <div id="settingsModal" class="modal-backdrop hidden">
-    <div class="modal-card">
-      <div class="modal-header">
-        <h3>Model & Voice Settings</h3>
-        <button id="closeSettingsBtn" class="icon-btn small">✕</button>
-      </div>
-      <div class="modal-body">
-        <div class="form-row">
-          <label class="checkbox-label">
-            <input type="checkbox" id="useLiveApiCheckbox" />
-            <span>Use Live GPT-6 API (uncheck for built-in interactive simulation)</span>
-          </label>
-        </div>
-        <div class="form-grid">
-          <div class="form-field full">
-            <label for="baseUrlInput">API Base URL</label>
-            <input type="text" id="baseUrlInput" placeholder="https://api.openai.com/v1" />
-          </div>
-          <div class="form-field full">
-            <label for="apiKeyInput">API Key</label>
-            <input type="password" id="apiKeyInput" placeholder="sk-..." />
-          </div>
-          <div class="form-field">
-            <label for="endpointModeSelect">Endpoint Mode</label>
-            <select id="endpointModeSelect">
-              <option value="responses">Responses API (/v1/responses)</option>
-              <option value="chat">Chat Completions (/v1/chat/completions)</option>
-            </select>
-          </div>
-          <div class="form-field">
-            <label for="reasoningEffortSelect">Reasoning Effort</label>
-            <select id="reasoningEffortSelect">
-              <option value="low">low (fast interactive)</option>
-              <option value="none">none (lowest latency)</option>
-              <option value="medium">medium</option>
-            </select>
-          </div>
-          <div class="form-field">
-            <label for="fastModelInput">State Inference Model (Fast)</label>
-            <input type="text" id="fastModelInput" value="gpt-6-luna" />
-          </div>
-          <div class="form-field">
-            <label for="mainModelInput">Generation Model (Main)</label>
-            <input type="text" id="mainModelInput" value="gpt-6-sol" />
-          </div>
-        </div>
-        <p class="settings-note">
-          Tip: Your GPT-6 family (`gpt-6-luna`, `gpt-6-sol`, `gpt-6-astra`) processes text + image via `/v1/responses` or `/v1/chat/completions` through the local Python proxy (`server.py`), avoiding browser CORS issues. Voice input uses the browser's native Web Speech API.
-        </p>
-        <div id="testApiResult" class="test-api-result hidden"></div>
-      </div>
-      <div class="modal-footer">
-        <button id="testApiBtn" class="ghost-btn">Test API Connection</button>
-        <button id="saveSettingsBtn" class="primary-btn">Save Settings</button>
-      </div>
     </div>
   </div>
 
