@@ -35,8 +35,7 @@ def load_env_config() -> dict[str, str]:
         "api_key": (cfg.get("OPENAI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip(),
         "endpoint_mode": (cfg.get("OPENAI_ENDPOINT_MODE") or os.environ.get("OPENAI_ENDPOINT_MODE") or "responses").strip().lower(),
         "reasoning_effort": (cfg.get("REASONING_EFFORT") or os.environ.get("REASONING_EFFORT") or "low").strip(),
-        "fast_model": (cfg.get("FAST_MODEL") or os.environ.get("FAST_MODEL") or "gpt-6-luna").strip(),
-        "main_model": (cfg.get("MAIN_MODEL") or os.environ.get("MAIN_MODEL") or "gpt-6-sol").strip(),
+        "model": (cfg.get("OPENAI_MODEL") or os.environ.get("OPENAI_MODEL") or "gpt-6-sol").strip(),
     }
 
 
@@ -64,8 +63,7 @@ class DemoHandler(SimpleHTTPRequestHandler):
                 200,
                 {
                     "liveEnabled": bool(cfg["api_key"]),
-                    "fastModel": cfg["fast_model"],
-                    "mainModel": cfg["main_model"],
+                    "model": cfg["model"],
                 },
             )
             return
@@ -90,8 +88,7 @@ class DemoHandler(SimpleHTTPRequestHandler):
             self._send_json(400, {"ok": False, "error": f"Invalid JSON request body: {exc}"})
             return
 
-        tier = body.get("tier") or "main"  # "fast" | "main"
-        model = cfg["fast_model"] if tier == "fast" else cfg["main_model"]
+        model = cfg["model"]
         system_prompt = body.get("systemPrompt") or ""
         user_prompt = body.get("userPrompt") or ""
         image_data_url = body.get("imageDataUrl")

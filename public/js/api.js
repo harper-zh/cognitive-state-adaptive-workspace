@@ -77,7 +77,7 @@ async function isServerLiveConfigured() {
   }
 }
 
-async function callBackendLlm({ tier, systemPrompt, userPrompt, imageDataUrl = null }) {
+async function callBackendLlm({ systemPrompt, userPrompt, imageDataUrl = null }) {
   const cleanImage = await rasterizeIfSvg(imageDataUrl);
 
   async function sendOnce(includeReasoning) {
@@ -85,7 +85,6 @@ async function callBackendLlm({ tier, systemPrompt, userPrompt, imageDataUrl = n
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        tier,
         systemPrompt,
         userPrompt,
         imageDataUrl: cleanImage,
@@ -118,56 +117,26 @@ export async function processUserTurn({ store, promptText, imageAttachment }) {
     return runLocalSimulation({ ws, promptText, imageAttachment, lockedCommitments });
   }
 
-  // 1) Fast cognitive-state inference (`FAST_MODEL` in .env, default gpt-6-luna)
-  const inferSys = `You are the Cognitive-State & Shared-Ground Monitor of an adaptive knowledge-work environment (RQ2 prototype).
-Infer the user's current cognitive state from their input, selection scope, and workspace context.
-Valid states: "diverge" | "sidetrip" | "converge" | "refine" | "overview".
-Guidelines:
+  // Unified single-pass inference + grounded workspace generation (`OPENAI_MODEL` in .env)
+  const unifiedSys = `You are the Cognitive-State & Shared-Ground Engine for an indie developer writing a PRD ("${ws.taskTitle}").
+
+1) Infer the user's current cognitive state ("diverge" | "sidetrip" | "converge" | "refine" | "overview"):
 - "diverge": brainstorming new features/ideas, rambling thoughts, uploading sketches.
 - "sidetrip": asking a factual/technical/domain clarification question ("what is...", "difference between...", "how does X work?") that shouldn't pollute main PRD drafting.
 - "converge": asking to compare options, weigh pros/cons, or make a product/architecture decision.
 - "refine": editing, rewriting, shortening, or polishing a specific PRD section or selected excerpt.
 - "overview": asking to check overall completeness, consistency, or missing pieces across the PRD.
-Return ONLY valid JSON:
+
+2) CRITICAL RULE — LOCKED COMMITMENTS (COMMON GROUND):
+${lockedCommitments.length ? lockedCommitments.map((c, i) => `${i + 1}. ${c}`).join("\n") : "(None locked yet)"}
+You MUST NEVER contradict or silently overwrite any Locked Commitment above.
+Long-term user preferences: ${store.longTermMemory.join("; ")}
+
+3) Return ONLY valid JSON with this exact schema (populate ONLY the field matching inferredState; leave irrelevant fields empty/null):
 {
   "inferredState": "diverge|sidetrip|converge|refine|overview",
   "reason": "1 concise sentence explaining the behavioral signal",
-  "newCommitment": "string or null if user explicitly stated a firm decision"
-}`;
-
-  const contextDigest = JSON.stringify({
-    currentView: ws.cognitiveState,
-    hasSelectedExcerpt: Boolean(ws.selectedExcerpt),
-    selectedExcerpt: ws.selectedExcerpt || null,
-    focusedSection: ws.focusedSectionId,
-    hasAttachedImage: Boolean(imageAttachment),
-    openIssuesCount: ws.openIssues.length,
-    lockedCommitments,
-  });
-
-  const inferRaw = await callBackendLlm({
-    tier: "fast",
-    systemPrompt: inferSys,
-    userPrompt: `Workspace context: ${contextDigest}\nUser input: ${promptText || "(Uploaded sketch image)"}`,
-    imageDataUrl: imageAttachment?.dataUrl || null,
-  });
-  const inferObj = extractJsonObject(inferRaw);
-
-  // 2) Main generation (`MAIN_MODEL` in .env, default gpt-6-sol)
-  const targetActionState =
-    ws.cognitiveState === "sidetrip" && inferObj.inferredState === "sidetrip"
-      ? "sidetrip"
-      : inferObj.inferredState;
-
-  const genSys = `You are the Workspace Engine for an indie developer writing a PRD ("${ws.taskTitle}").
-CRITICAL RULE — LOCKED COMMITMENTS (COMMON GROUND):
-${lockedCommitments.length ? lockedCommitments.map((c, i) => `${i + 1}. ${c}`).join("\n") : "(None locked yet)"}
-You MUST NEVER contradict or silently overwrite any Locked Commitment above.
-Long-term user preferences:
-${store.longTermMemory.join("; ")}
-
-Based on target cognitive mode "${targetActionState}", return ONLY valid JSON with this structure:
-{
+  "newCommitment": "string or null if user explicitly stated a firm decision",
   "ideaCards": [ { "tag": "voice|sketch|question", "title": "...", "body": "..." } ],
   "sideTripReply": { "anchorTitle": "...", "answer": "...", "takeaway": "1-sentence takeaway to bring back" } | null,
   "newIssueWithOptions": {
@@ -182,23 +151,32 @@ Based on target cognitive mode "${targetActionState}", return ONLY valid JSON wi
     "after": "revised prose strictly respecting Locked Commitments",
     "rationale": "how this edit satisfies user intent while preserving Locked Commitments"
   } | null
-}
-Populate ONLY the field(s) relevant to "${targetActionState}" (leave irrelevant fields empty/null).`;
+}`;
+
+  const contextDigest = JSON.stringify({
+    currentView: ws.cognitiveState,
+    hasSelectedExcerpt: Boolean(ws.selectedExcerpt),
+    focusedSection: ws.focusedSectionId,
+    hasAttachedImage: Boolean(imageAttachment),
+    openIssuesCount: ws.openIssues.length,
+  });
 
   const currentSec = ws.prdSections.find((s) => s.id === ws.focusedSectionId) || ws.prdSections[0];
-  const genRaw = await callBackendLlm({
-    tier: "main",
-    systemPrompt: genSys,
-    userPrompt: `Current focused PRD section (${currentSec.id} - ${currentSec.title}):\n"""${currentSec.content}"""\nSelected excerpt: """${ws.selectedExcerpt || ""}"""\nUser input: ${promptText || "Extract structured idea cards and open questions from this sketch."}`,
+  const raw = await callBackendLlm({
+    systemPrompt: unifiedSys,
+    userPrompt: `Workspace context: ${contextDigest}\nCurrent focused PRD section (${currentSec.id} - ${currentSec.title}):\n"""${currentSec.content}"""\nSelected excerpt: """${ws.selectedExcerpt || ""}"""\nUser input: ${promptText || "Extract structured idea cards and open questions from this sketch."}`,
     imageDataUrl: imageAttachment?.dataUrl || null,
   });
 
-  const genObj = extractJsonObject(genRaw);
+  const parsed = extractJsonObject(raw);
   return {
-    inferredState: inferObj.inferredState || ws.cognitiveState,
-    reason: inferObj.reason || "Updated from user input.",
-    newCommitment: inferObj.newCommitment || null,
-    ...genObj,
+    inferredState: parsed.inferredState || ws.cognitiveState,
+    reason: parsed.reason || "Updated from user input.",
+    newCommitment: parsed.newCommitment || null,
+    ideaCards: parsed.ideaCards || [],
+    sideTripReply: parsed.sideTripReply || null,
+    newIssueWithOptions: parsed.newIssueWithOptions || null,
+    refineDiff: parsed.refineDiff || null,
   };
 }
 

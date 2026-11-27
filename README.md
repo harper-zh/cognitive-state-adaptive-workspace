@@ -18,7 +18,7 @@ API credentials live strictly on the server in `.env` (git-ignored and never exp
 
 1. Copy `.env.example` to `.env` (already created locally).
 2. Fill in `OPENAI_API_KEY` (and `OPENAI_BASE_URL` if using a custom gateway).
-   - Once `OPENAI_API_KEY` is set in `.env`, the backend automatically switches from local offline simulation to live GPT-6 calls (`FAST_MODEL=gpt-6-luna` for cognitive-state inference, `MAIN_MODEL=gpt-6-sol` for content generation) without needing a server restart.
+   - Once `OPENAI_API_KEY` is set in `.env`, the backend automatically switches from local offline simulation to live LLM calls using `OPENAI_MODEL` without needing a server restart.
 
 ## 3. Suggested 2.5-Minute Portfolio Video Script
 
