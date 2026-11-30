@@ -142,6 +142,46 @@ button, input, select, textarea {
   max-width: 250px;
 }
 
+.brand-subtitle-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.brand-subtitle-btn:hover {
+  color: var(--ink-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.lang-toggle-btn {
+  font-weight: 600;
+  min-width: 44px;
+  justify-content: center;
+}
+
+.scenario-chip.active-chip {
+  border-color: var(--ink-primary);
+  color: var(--ink-primary);
+  font-weight: 600;
+  background: var(--bg-surface);
+}
+
+.empty-stage-card {
+  background: var(--bg-surface);
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-md);
+  padding: 32px 24px;
+  text-align: center;
+}
+
+.empty-stage-card h3 {
+  margin: 0 0 6px 0;
+  font-size: 15px;
+}
+
 /* 5 Cognitive State Pills */
 .state-switcher {
   display: flex;

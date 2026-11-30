@@ -4,13 +4,16 @@
  * supporting quick switching between en-US and zh-CN.
  */
 
+import { getDict } from "./i18n.js";
+
 export class SpeechController {
-  constructor({ onTranscript, onStateChange, onStatusMessage }) {
+  constructor({ onTranscript, onStateChange, onStatusMessage, getUiLang, initialSpeechLang }) {
     this.onTranscript = onTranscript;
     this.onStateChange = onStateChange;
     this.onStatusMessage = onStatusMessage;
+    this.getUiLang = getUiLang || (() => "en");
     this.recording = false;
-    this.lang = "en-US";
+    this.lang = initialSpeechLang || "en-US";
     this.recognition = null;
     this.baseTextBeforeStart = "";
 
@@ -26,7 +29,8 @@ export class SpeechController {
       rec.onstart = () => {
         this.recording = true;
         this.onStateChange?.(true);
-        this.onStatusMessage?.(`Listening (${this.lang}) — speak freely, click Stop when done.`);
+        const t = getDict(this.getUiLang());
+        this.onStatusMessage?.(t.speechListening(this.lang));
       };
 
       rec.onresult = (event) => {
@@ -35,19 +39,21 @@ export class SpeechController {
         for (let i = 0; i < event.results.length; i++) {
           const res = event.results[i];
           if (res.isFinal) {
-            finalChunk += res[0].transcript + " ";
+            finalChunk += res[0].transcript + (this.lang.startsWith("zh") ? "" : " ");
           } else {
             interimChunk += res[0].transcript;
           }
         }
-        const combined = `${this.baseTextBeforeStart}${this.baseTextBeforeStart ? " " : ""}${finalChunk}${interimChunk}`.trim();
+        const sep = this.baseTextBeforeStart ? (this.lang.startsWith("zh") ? "" : " ") : "";
+        const combined = `${this.baseTextBeforeStart}${sep}${finalChunk}${interimChunk}`.trim();
         this.onTranscript?.(combined);
       };
 
       rec.onerror = (event) => {
         this.recording = false;
         this.onStateChange?.(false);
-        this.onStatusMessage?.(`Speech error (${event.error}). Check microphone permission in Chrome/Edge.`);
+        const t = getDict(this.getUiLang());
+        this.onStatusMessage?.(t.speechError(event.error));
       };
 
       rec.onend = () => {
@@ -59,17 +65,22 @@ export class SpeechController {
     }
   }
 
-  toggleLanguage() {
-    this.lang = this.lang === "en-US" ? "zh-CN" : "en-US";
+  setLanguage(speechLang) {
+    this.lang = speechLang;
     if (this.recognition) {
       this.recognition.lang = this.lang;
     }
     return this.lang;
   }
 
+  toggleLanguage() {
+    return this.setLanguage(this.lang === "en-US" ? "zh-CN" : "en-US");
+  }
+
   toggle(currentInputValue = "") {
     if (!this.supported) {
-      this.onStatusMessage?.("Web Speech API not supported in this browser — open in Chrome or Edge for voice.");
+      const t = getDict(this.getUiLang());
+      this.onStatusMessage?.(t.speechUnsupported);
       return;
     }
     if (this.recording) {

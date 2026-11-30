@@ -15,9 +15,9 @@
         <div class="brand-text">
           <div class="brand-title-row">
             <span class="brand-name">Tempo</span>
-            <span class="brand-badge">RQ2 Prototype</span>
+            <span class="brand-badge" id="brandBadge">RQ2 Prototype</span>
           </div>
-          <span class="brand-subtitle" id="taskTitleDisplay">PRD: Dayweave — Adaptive Day-Planning App</span>
+          <button type="button" class="brand-subtitle brand-subtitle-btn" id="taskTitleDisplay" data-action="rename-workspace" title="Click to rename workspace">PRD: Dayweave — Adaptive Day-Planning App</button>
         </div>
       </div>
 
@@ -26,12 +26,12 @@
 
       <!-- Co-Control & Scenario Actions (No API settings exposed in UI) -->
       <div class="topbar-actions">
-        <div class="control-pill-group" title="Adaptation Initiative Mode">
+        <div class="control-pill-group" id="initiativeGroup" title="Adaptation Initiative Mode">
           <label for="initiativeSelect" class="sr-only">Initiative</label>
           <select id="initiativeSelect" class="compact-select">
-            <option value="propose">Co-Control: Propose</option>
-            <option value="auto">Co-Control: Auto</option>
-            <option value="manual">Co-Control: Manual</option>
+            <option value="propose" id="optInitPropose">Co-Control: Propose</option>
+            <option value="auto" id="optInitAuto">Co-Control: Auto</option>
+            <option value="manual" id="optInitManual">Co-Control: Manual</option>
           </select>
         </div>
         <button id="lockViewBtn" class="ghost-btn" title="Lock current cognitive view against automatic or proposed shifts">
@@ -41,8 +41,14 @@
           ↩ Undo Shift
         </button>
         <div class="divider-v"></div>
+        <button id="blankQuickBtn" class="ghost-btn" data-action="load-blank" title="Start a completely blank workspace from scratch">
+          + Blank
+        </button>
         <button id="demoWalkthroughBtn" class="ghost-btn" title="Toggle preset walkthrough checkpoints">
           Scenarios ▾
+        </button>
+        <button id="langToggleBtn" class="ghost-btn lang-toggle-btn" title="Switch interface language">
+          中文
         </button>
       </div>
     </header>
@@ -94,8 +100,8 @@
       <aside id="sharedRepPanel" class="shared-rep-panel" aria-label="Shared Representation">
         <div class="rep-header">
           <div class="rep-header-titles">
-            <h2 class="rep-title">Shared State</h2>
-            <span class="rep-caption">Inspectable & co-editable</span>
+            <h2 class="rep-title" id="repTitle">Shared State</h2>
+            <span class="rep-caption" id="repCaption">Inspectable & co-editable</span>
           </div>
           <button id="toggleRepCollapseBtn" class="icon-btn small" title="Collapse or expand Shared Representation panel">⇥</button>
         </div>

@@ -1,9 +1,10 @@
 /**
  * Main controller for Tempo (RQ2 Prototype).
- * Wires user interactions, multimodal inputs (voice + sketch + text selection),
- * cognitive state transitions, and inspectable shared ground.
+ * Wires bilingual UI switching, completely blank mode, multimodal inputs
+ * (voice + sketch + text selection), cognitive state transitions, and shared ground.
  */
 
+import { getDict, getStateMeta } from "./i18n.js";
 import { store } from "./state.js";
 import { processUserTurn } from "./api.js";
 import { SpeechController } from "./speech.js";
@@ -19,6 +20,8 @@ import {
 let scenarioBarOpen = true;
 
 const speech = new SpeechController({
+  getUiLang: () => store.lang,
+  initialSpeechLang: store.lang === "zh" ? "zh-CN" : "en-US",
   onTranscript: (text) => {
     const promptEl = document.getElementById("promptInput");
     if (promptEl) promptEl.value = text;
@@ -33,9 +36,9 @@ const speech = new SpeechController({
 });
 
 function renderAll() {
-  renderTopControls(store, speech.recording);
+  renderTopControls(store, speech.recording, speech.lang);
   renderProposalBanner(store);
-  renderScenarioDrawer(scenarioBarOpen);
+  renderScenarioDrawer(scenarioBarOpen, store);
   renderStage(store, speech.recording);
   renderSharedRepresentation(store);
 }
@@ -51,6 +54,7 @@ async function handleSendTurn() {
   if (!promptText && !imageAttachment) return;
   if (speech.recording) speech.toggle("");
 
+  const t = getDict(store.lang);
   store.busy = true;
   store.notify();
 
@@ -62,6 +66,7 @@ async function handleSendTurn() {
     });
 
     const ws = store.workspace;
+    store.markDirty();
 
     // 1. Add extracted idea cards (if any)
     if (Array.isArray(result.ideaCards) && result.ideaCards.length > 0) {
@@ -69,7 +74,7 @@ async function handleSendTurn() {
         ws.ideaCards.push({
           id: "card-" + Math.random().toString(36).slice(2, 8),
           tag: c.tag || (imageAttachment ? "sketch" : "voice"),
-          title: c.title || "Captured Thought",
+          title: c.title || t.capturedThoughtTitle,
           body: c.body || promptText,
           imageUrl: imageAttachment?.dataUrl || null,
         });
@@ -81,7 +86,7 @@ async function handleSendTurn() {
       ws.commitments.push({
         id: "c-" + Date.now().toString(36),
         text: result.newCommitment,
-        source: "Inferred from user statement",
+        source: t.sourceInferred,
         locked: true,
       });
     }
@@ -89,6 +94,7 @@ async function handleSendTurn() {
     // 3. New open issue + options for Converge
     if (result.newIssueWithOptions?.question && Array.isArray(result.newIssueWithOptions.options)) {
       const issId = "issue-" + Date.now().toString(36);
+      const fallbackSecId = ws.prdSections[0]?.id || "sec-1";
       ws.openIssues.push({
         id: issId,
         question: result.newIssueWithOptions.question,
@@ -99,16 +105,20 @@ async function handleSendTurn() {
           pros: o.pros || [],
           cons: o.cons || [],
           commitmentText: o.commitmentText || o.title,
-          targetSectionId: o.targetSectionId || "sec-solution",
+          targetSectionId: o.targetSectionId || fallbackSecId,
         })),
       });
       ws.activeIssueId = issId;
     }
 
-    // 4. Scoped Refine diff
+    // 4. Scoped Refine diff (auto-creates a section if workspace started completely blank)
     if (result.refineDiff?.after) {
-      ws.pendingDiff = result.refineDiff;
-      ws.focusedSectionId = result.refineDiff.sectionId || ws.focusedSectionId;
+      const sec = store.ensureSection(result.refineDiff.sectionId, result.refineDiff.sectionTitle);
+      ws.pendingDiff = {
+        ...result.refineDiff,
+        sectionId: sec.id,
+      };
+      ws.focusedSectionId = sec.id;
     }
 
     // 5. Side-trip response handling
@@ -116,7 +126,7 @@ async function handleSendTurn() {
       if (ws.cognitiveState === "sidetrip") {
         let activeSt = ws.sideTrips.find((s) => s.id === ws.activeSideTripId) || ws.sideTrips[ws.sideTrips.length - 1];
         if (!activeSt) {
-          const id = store.openSideTrip(result.sideTripReply.anchorTitle || "Technical Inquiry");
+          const id = store.openSideTrip(result.sideTripReply.anchorTitle || t.defaultSidetripAnchor);
           activeSt = ws.sideTrips.find((s) => s.id === id);
         }
         if (promptText) activeSt.messages.push({ role: "user", text: promptText });
@@ -130,7 +140,7 @@ async function handleSendTurn() {
         if (promptEl) promptEl.value = "";
         store.busy = false;
         store.proposeOrApplyShift("sidetrip", result.reason, {
-          anchorTitle: result.sideTripReply.anchorTitle || "Concept Inquiry",
+          anchorTitle: result.sideTripReply.anchorTitle || t.defaultSidetripAnchor,
           question: promptText,
           answer: result.sideTripReply.answer,
           takeaway: result.sideTripReply.takeaway || "",
@@ -155,7 +165,7 @@ async function handleSendTurn() {
     store.busy = false;
     store.workspace.inferredSignal = {
       state: store.workspace.cognitiveState,
-      reason: `API Error: ${err.message}`,
+      reason: `${t.apiErrorPrefix}${err.message}`,
     };
     store.notify();
   }
@@ -163,13 +173,14 @@ async function handleSendTurn() {
 
 /* ---------------- Image & Sketch Attachment Helpers ---------------- */
 function attachSampleSketch() {
+  const t = getDict(store.lang);
   store.attachedImage = {
     name: "whiteboard_sketch.svg",
     dataUrl: "./assets/whiteboard_sketch.svg",
   };
   const promptEl = document.getElementById("promptInput");
   if (promptEl && !promptEl.value.trim()) {
-    promptEl.value = "Extract product ideas and open technical questions from my whiteboard sketch.";
+    promptEl.value = t.sampleSketchPrompt;
   }
   renderDockContext(store);
 }
@@ -194,12 +205,14 @@ function setupEventListeners() {
     if (!btn) return;
     const action = btn.dataset.action;
     const ws = store.workspace;
+    const t = getDict(store.lang);
 
     switch (action) {
       case "switch-state": {
         const targetState = btn.dataset.state;
         if (targetState) {
-          store.transitionState(targetState, `Manually selected ${targetState} view`);
+          const label = getStateMeta(store.lang, targetState).label;
+          store.transitionState(targetState, t.manualSwitchReason(label));
         }
         break;
       }
@@ -215,7 +228,7 @@ function setupEventListeners() {
             prop.sideTripSeed.takeaway || ""
           );
         } else {
-          store.transitionState(prop.toState, `Confirmed AI proposal: ${prop.reason}`);
+          store.transitionState(prop.toState, t.confirmedProposalReason(prop.reason));
         }
         break;
       }
@@ -236,14 +249,39 @@ function setupEventListeners() {
         break;
       }
 
+      case "rename-workspace": {
+        const updated = window.prompt(t.renameTitlePrompt, ws.taskTitle);
+        if (updated !== null && updated.trim()) {
+          store.renameWorkspace(updated);
+        }
+        break;
+      }
+
+      case "add-section": {
+        const title = window.prompt(t.newSectionPrompt, t.defaultNewSectionTitle(ws.prdSections.length + 1));
+        if (title !== null) {
+          store.addSection(title);
+          if (ws.cognitiveState !== "refine" && ws.cognitiveState !== "overview") {
+            store.transitionState("refine", t.manualSwitchReason(getStateMeta(store.lang, "refine").label));
+          }
+        }
+        break;
+      }
+
       case "close-scenarios": {
         scenarioBarOpen = false;
-        renderScenarioDrawer(false);
+        renderScenarioDrawer(false, store);
         break;
       }
 
       case "attach-sample-sketch": {
         attachSampleSketch();
+        break;
+      }
+
+      case "toggle-speech-lang": {
+        speech.toggleLanguage();
+        renderTopControls(store, speech.recording, speech.lang);
         break;
       }
 
@@ -256,6 +294,7 @@ function setupEventListeners() {
       case "delete-card": {
         const id = btn.dataset.cardId;
         ws.ideaCards = ws.ideaCards.filter((c) => c.id !== id);
+        store.markDirty();
         store.notify();
         break;
       }
@@ -263,7 +302,7 @@ function setupEventListeners() {
       case "branch-from-card": {
         const card = ws.ideaCards.find((c) => c.id === btn.dataset.cardId);
         if (card) {
-          store.openSideTrip(`Card: ${card.title}`);
+          store.openSideTrip(`${t.cardAnchorPrefix}${card.title}`);
           document.getElementById("promptInput")?.focus();
         }
         break;
@@ -272,7 +311,7 @@ function setupEventListeners() {
       case "promote-card-commitment": {
         const card = ws.ideaCards.find((c) => c.id === btn.dataset.cardId);
         if (card) {
-          store.addCommitment(`${card.title} — ${card.body}`, "Pinned from Diverge card");
+          store.addCommitment(`${card.title} — ${card.body}`, t.sourcePinnedDiverge);
         }
         break;
       }
@@ -280,17 +319,18 @@ function setupEventListeners() {
       case "send-card-to-prd": {
         const card = ws.ideaCards.find((c) => c.id === btn.dataset.cardId);
         if (card) {
-          const sec = ws.prdSections[1] || ws.prdSections[0];
+          const sec = ws.prdSections[1] || store.ensureSection(null, card.title);
           sec.content = sec.content ? `${sec.content}\n\n• ${card.title}: ${card.body}` : `• ${card.title}: ${card.body}`;
           if (sec.status === "empty") sec.status = "draft";
           ws.focusedSectionId = sec.id;
-          store.transitionState("refine", `Sent "${card.title}" into ${sec.title} for prose refinement`);
+          store.markDirty();
+          store.transitionState("refine", t.sentCardToDocReason(card.title, sec.title));
         }
         break;
       }
 
       case "new-sidetrip": {
-        store.openSideTrip("New Domain / Tech Inquiry");
+        store.openSideTrip(t.newInquiryAnchor);
         document.getElementById("promptInput")?.focus();
         break;
       }
@@ -298,7 +338,7 @@ function setupEventListeners() {
       case "close-sidetrip": {
         store.undoLastShift();
         if (store.workspace.cognitiveState === "sidetrip") {
-          store.transitionState("diverge", "Closed Side-trip drawer");
+          store.transitionState("diverge", t.closedSidetripReason);
         }
         break;
       }
@@ -307,10 +347,7 @@ function setupEventListeners() {
         const stId = btn.dataset.stId;
         const takeawayEl = document.getElementById("sideTripTakeawayInput");
         store.mergeSideTripTakeaway(stId, takeawayEl?.value);
-        store.proposeOrApplyShift(
-          "converge",
-          "Side-trip takeaway merged into main workspace. Shift to Converge to turn this insight into a locked Commitment?"
-        );
+        store.proposeOrApplyShift("converge", t.mergedTakeawayProposal);
         break;
       }
 
@@ -326,7 +363,6 @@ function setupEventListeners() {
       }
 
       case "focus-section": {
-        // Avoid hijacking clicks on buttons inside the section header
         if (e.target.closest("button") && e.target.closest("button") !== btn) return;
         const secId = btn.dataset.secId;
         if (secId && ws.focusedSectionId !== secId) {
@@ -343,6 +379,7 @@ function setupEventListeners() {
         if (sec) {
           const order = ["empty", "draft", "settled"];
           sec.status = order[(order.indexOf(sec.status) + 1) % order.length];
+          store.markDirty();
           store.notify();
         }
         break;
@@ -352,7 +389,7 @@ function setupEventListeners() {
         e.stopPropagation();
         const sec = ws.prdSections.find((s) => s.id === btn.dataset.secId);
         if (sec) {
-          store.openSideTrip(`PRD ${sec.title}`);
+          store.openSideTrip(sec.title);
           document.getElementById("promptInput")?.focus();
         }
         break;
@@ -363,7 +400,7 @@ function setupEventListeners() {
         if (ws.pendingDiff) {
           const sec = ws.prdSections.find((s) => s.id === ws.pendingDiff.sectionId);
           if (sec) {
-            if (sec.content && sec.content.includes(ws.pendingDiff.before)) {
+            if (sec.content && ws.pendingDiff.before && sec.content.includes(ws.pendingDiff.before)) {
               sec.content = sec.content.replace(ws.pendingDiff.before, ws.pendingDiff.after);
             } else {
               sec.content = ws.pendingDiff.after;
@@ -372,6 +409,7 @@ function setupEventListeners() {
           }
           ws.pendingDiff = null;
           ws.selectedExcerpt = "";
+          store.markDirty();
           store.notify();
         }
         break;
@@ -387,13 +425,13 @@ function setupEventListeners() {
       case "jump-refine-sec": {
         ws.focusedSectionId = btn.dataset.secId;
         ws.selectedExcerpt = "";
-        store.transitionState("refine", `Jumped from Overview to refine section`);
+        store.transitionState("refine", t.jumpedOverviewRefine);
         break;
       }
 
       case "jump-converge-issue": {
         ws.activeIssueId = btn.dataset.issueId;
-        store.transitionState("converge", `Comparing options for Open Issue`);
+        store.transitionState("converge", t.comparingOpenIssue);
         break;
       }
 
@@ -426,7 +464,7 @@ function setupEventListeners() {
       case "edit-commitment": {
         const item = ws.commitments.find((c) => c.id === btn.dataset.id);
         if (item) {
-          const updated = window.prompt("Edit shared commitment:", item.text);
+          const updated = window.prompt(t.editCommitmentPrompt, item.text);
           if (updated !== null) store.updateCommitmentText(item.id, updated);
         }
         break;
@@ -440,7 +478,7 @@ function setupEventListeners() {
       case "add-commitment": {
         const inp = document.getElementById("newCommitmentInput");
         if (inp?.value.trim()) {
-          store.addCommitment(inp.value, "Added directly in Shared State");
+          store.addCommitment(inp.value, t.sourceAddedShared);
           inp.value = "";
         }
         break;
@@ -463,6 +501,12 @@ function setupEventListeners() {
   });
 
   // Topbar static controls
+  document.getElementById("langToggleBtn")?.addEventListener("click", () => {
+    const nextLang = store.lang === "zh" ? "en" : "zh";
+    speech.setLanguage(nextLang === "zh" ? "zh-CN" : "en-US");
+    store.setLang(nextLang);
+  });
+
   document.getElementById("initiativeSelect")?.addEventListener("change", (e) => {
     store.workspace.initiativeMode = e.target.value;
     store.notify();
@@ -482,7 +526,7 @@ function setupEventListeners() {
 
   document.getElementById("demoWalkthroughBtn")?.addEventListener("click", () => {
     scenarioBarOpen = !scenarioBarOpen;
-    renderScenarioDrawer(scenarioBarOpen);
+    renderScenarioDrawer(scenarioBarOpen, store);
   });
 
   document.getElementById("toggleRepCollapseBtn")?.addEventListener("click", () => {
@@ -494,15 +538,6 @@ function setupEventListeners() {
   document.getElementById("micBtn")?.addEventListener("click", () => {
     const promptEl = document.getElementById("promptInput");
     speech.toggle(promptEl?.value || "");
-  });
-
-  document.getElementById("speechLangBtn")?.addEventListener("click", (e) => {
-    const nextLang = speech.toggleLanguage();
-    e.target.textContent = nextLang;
-  });
-
-  document.getElementById("loadSampleSketchBtn")?.addEventListener("click", () => {
-    attachSampleSketch();
   });
 
   document.getElementById("attachImgBtn")?.addEventListener("click", () => {
@@ -535,12 +570,12 @@ function setupEventListeners() {
     }
   });
 
-  // Track text selection inside Refine PRD sections for scoped editing
+  // Track text selection inside Refine sections for scoped editing
   document.getElementById("stageContent")?.addEventListener("mouseup", () => {
     if (store.workspace.cognitiveState !== "refine") return;
     const sel = window.getSelection();
     const selectedText = (sel?.toString() || "").trim();
-    if (selectedText.length > 3) {
+    if (selectedText.length > 2) {
       const editableParent = sel.anchorNode?.parentElement?.closest("[data-editable-sec]");
       if (editableParent) {
         store.workspace.focusedSectionId = editableParent.dataset.editableSec;
@@ -559,9 +594,12 @@ function setupEventListeners() {
       const sec = store.workspace.prdSections.find((s) => s.id === el.dataset.editableSec);
       if (sec) {
         const cleaned = el.innerText.trim();
-        if (!cleaned.startsWith("(Section empty")) {
+        const placeholderEn = "(Section empty";
+        const placeholderZh = "（此章节为空";
+        if (!cleaned.startsWith(placeholderEn) && !cleaned.startsWith(placeholderZh)) {
           sec.content = cleaned;
           if (cleaned && sec.status === "empty") sec.status = "draft";
+          store.markDirty();
         }
       }
     },
