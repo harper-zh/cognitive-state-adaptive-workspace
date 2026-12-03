@@ -5,7 +5,7 @@
 
 import { getDict } from "./i18n.js";
 
-export const COGNITIVE_STATE_IDS = ["diverge", "sidetrip", "converge", "refine", "overview"];
+export const COGNITIVE_STATE_IDS = ["diverge", "converge", "refine"];
 
 export const DEFAULT_LONG_TERM_MEMORY_BY_LANG = {
   en: [
@@ -24,15 +24,96 @@ export function getDefaultMemory(lang = "en") {
   return [...(DEFAULT_LONG_TERM_MEMORY_BY_LANG[lang] || DEFAULT_LONG_TERM_MEMORY_BY_LANG.en)];
 }
 
+export const FACET_PALETTE = [
+  "#e11d48", // rose (pain)
+  "#d97706", // amber (scenario)
+  "#2563eb", // blue (interaction)
+  "#7c3aed", // violet (tech)
+  "#059669", // emerald (scope)
+  "#0891b2", // cyan
+];
+
+export function getDefaultFacets(lang = "en") {
+  if (lang === "zh") {
+    return [
+      { id: "pain", label: "痛点", color: "#e11d48" },
+      { id: "scenario", label: "场景", color: "#d97706" },
+      { id: "interaction", label: "交互机制", color: "#2563eb" },
+      { id: "tech", label: "技术方案", color: "#7c3aed" },
+      { id: "scope", label: "范围与原则", color: "#059669" },
+    ];
+  }
+  return [
+    { id: "pain", label: "Pain Point", color: "#e11d48" },
+    { id: "scenario", label: "Scenario", color: "#d97706" },
+    { id: "interaction", label: "Interaction", color: "#2563eb" },
+    { id: "tech", label: "Tech & Arch", color: "#7c3aed" },
+    { id: "scope", label: "Scope & Guardrails", color: "#059669" },
+  ];
+}
+
+export function getContextualActionsForFacet(facetId, lang = "en", cardTitle = "") {
+  const isZh = lang === "zh";
+  const topic = cardTitle ? `「${cardTitle}」` : isZh ? "这条内容" : "this item";
+  if (facetId === "pain" || /痛点|问题|pain|problem/i.test(facetId)) {
+    return isZh
+      ? [
+          { label: "💡 发散解法", prompt: `针对痛点${topic}，发散 2 个具体的产品或交互解法方向。`, targetState: "diverge" },
+          { label: "🎯 补全场景", prompt: `围绕痛点${topic}，补全典型用户的具体触发场景和上下游行为。`, targetState: "diverge" },
+        ]
+      : [
+          { label: "💡 Brainstorm Solutions", prompt: `Brainstorm 2 concrete solution ideas addressing the pain point "${cardTitle}".`, targetState: "diverge" },
+          { label: "🎯 Expand Scenario", prompt: `Flesh out the concrete user scenario around "${cardTitle}".`, targetState: "diverge" },
+        ];
+  }
+  if (facetId === "tech" || /技术|架构|tech|arch|question/i.test(facetId)) {
+    return isZh
+      ? [
+          { label: "↳ 分支查细节", prompt: `关于${topic}，具体实现机制、限制条件和成本是什么？`, targetState: "sidetrip" },
+          { label: "⚖ 对比方案", prompt: `针对${topic}，对比 2 种可行技术方案的利弊以便决策。`, targetState: "converge" },
+        ]
+      : [
+          { label: "↳ Side-trip Research", prompt: `Explain the technical trade-offs and constraints of "${cardTitle}".`, targetState: "sidetrip" },
+          { label: "⚖ Compare Options", prompt: `Compare 2 concrete technical options for "${cardTitle}".`, targetState: "converge" },
+        ];
+  }
+  if (facetId === "interaction" || /交互|设计|功能|interaction|design|feature/i.test(facetId)) {
+    return isZh
+      ? [
+          { label: "📌 细化交互流程", prompt: `针对${topic}，拆解具体的交互步骤或边界情况。`, targetState: "diverge" },
+          { label: "✓ 锁定为决策", action: "promote-card-commitment" },
+        ]
+      : [
+          { label: "📌 Detail Flow", prompt: `Break down the concrete interaction flow and edge cases for "${cardTitle}".`, targetState: "diverge" },
+          { label: "✓ Pin Commitment", action: "promote-card-commitment" },
+        ];
+  }
+  return isZh
+    ? [
+        { label: "💡 延伸细化", prompt: `围绕${topic}进一步展开关键细节或衍生想法。`, targetState: "diverge" },
+        { label: "↳ 分支追问", action: "branch-from-card" },
+      ]
+    : [
+        { label: "💡 Elaborate", prompt: `Elaborate on key details and implications of "${cardTitle}".`, targetState: "diverge" },
+        { label: "↳ Side-trip Q&A", action: "branch-from-card" },
+      ];
+}
+
 /**
  * Truly empty workspace for starting any new project/topic from scratch.
  */
 export function createBlankWorkspace(lang = "en") {
   const t = getDict(lang);
   return {
+    workspaceId: "ws-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 6),
     presetSourceId: "blank",
+    needsGoalOnboarding: true,
     isDirty: false,
     taskTitle: t.blankWorkspaceTitle,
+    taskGoal: "",
+    facets: getDefaultFacets(lang),
+    divergeLayout: "grouped", // "grouped" (A) | "grid" (B)
+    activeFacetFilter: "all",
     cognitiveState: "diverge",
     inferredSignal: {
       state: "diverge",
@@ -42,7 +123,9 @@ export function createBlankWorkspace(lang = "en") {
     viewLocked: false,
     initiativeMode: "propose", // "propose" | "auto" | "manual"
     transitionHistory: [],
+    conversation: [],
     ideaCards: [],
+    links: [],
     commitments: [],
     openIssues: [],
     activeIssueId: null,
@@ -58,9 +141,15 @@ export function createBlankWorkspace(lang = "en") {
 function createDayweaveBase(lang = "en") {
   if (lang === "zh") {
     return {
+      workspaceId: "ws-preset-dayweave-zh",
       presetSourceId: "step-1-diverge",
+      needsGoalOnboarding: false,
       isDirty: false,
       taskTitle: "PRD：Dayweave — 自适应日程规划应用",
+      taskGoal: "设计一款面向独立开发者与创作者的自适应日程规划 App，梳理完整 PRD。",
+      facets: getDefaultFacets("zh"),
+      divergeLayout: "grouped",
+      activeFacetFilter: "all",
       cognitiveState: "diverge",
       inferredSignal: {
         state: "diverge",
@@ -71,6 +160,7 @@ function createDayweaveBase(lang = "en") {
       initiativeMode: "propose",
       transitionHistory: [],
       ideaCards: [],
+      links: [],
       commitments: [],
       openIssues: [
         {
@@ -135,9 +225,15 @@ function createDayweaveBase(lang = "en") {
   }
 
   return {
+    workspaceId: "ws-preset-dayweave-en",
     presetSourceId: "step-1-diverge",
+    needsGoalOnboarding: false,
     isDirty: false,
     taskTitle: "PRD: Dayweave — Adaptive Day-Planning App",
+    taskGoal: "Design an adaptive day-planning app for solo developers and creators, and draft its core PRD.",
+    facets: getDefaultFacets("en"),
+    divergeLayout: "grouped",
+    activeFacetFilter: "all",
     cognitiveState: "diverge",
     inferredSignal: {
       state: "diverge",
@@ -147,7 +243,9 @@ function createDayweaveBase(lang = "en") {
     viewLocked: false,
     initiativeMode: "propose",
     transitionHistory: [],
+    conversation: [],
     ideaCards: [],
+    links: [],
     commitments: [],
     openIssues: [
       {

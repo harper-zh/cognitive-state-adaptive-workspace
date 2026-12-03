@@ -24,29 +24,56 @@
       <!-- 5 Cognitive States Bar (Non-linear: jump freely or follow AI proposal) -->
       <nav class="state-switcher" aria-label="Cognitive States" id="stateSwitcher"></nav>
 
-      <!-- Co-Control & Scenario Actions (No API settings exposed in UI) -->
+      <!-- Co-Control & Mode Actions (Simplified Topbar) -->
       <div class="topbar-actions">
-        <div class="control-pill-group" id="initiativeGroup" title="Adaptation Initiative Mode">
-          <label for="initiativeSelect" class="sr-only">Initiative</label>
-          <select id="initiativeSelect" class="compact-select">
-            <option value="propose" id="optInitPropose">Co-Control: Propose</option>
-            <option value="auto" id="optInitAuto">Co-Control: Auto</option>
-            <option value="manual" id="optInitManual">Co-Control: Manual</option>
-          </select>
+        <div class="mode-switch-group" role="group" aria-label="Workspace Mode">
+          <button id="blankQuickBtn" class="mode-switch-btn" data-action="load-blank" title="Start a completely blank workspace from scratch">
+            Blank
+          </button>
+          <button id="demoWalkthroughBtn" class="mode-switch-btn" title="Toggle preset walkthrough checkpoints">
+            Presets ▾
+          </button>
         </div>
-        <button id="lockViewBtn" class="ghost-btn" title="Lock current cognitive view against automatic or proposed shifts">
-          <span id="lockIcon">🔓</span> <span id="lockLabel">Unlocked</span>
-        </button>
-        <button id="undoShiftBtn" class="ghost-btn" disabled title="Undo last interface transition">
-          ↩ Undo Shift
-        </button>
-        <div class="divider-v"></div>
-        <button id="blankQuickBtn" class="ghost-btn" data-action="load-blank" title="Start a completely blank workspace from scratch">
-          + Blank
-        </button>
-        <button id="demoWalkthroughBtn" class="ghost-btn" title="Toggle preset walkthrough checkpoints">
-          Scenarios ▾
-        </button>
+
+        <div class="popover-anchor">
+          <button id="controlsMenuBtn" class="ghost-btn" aria-expanded="false" title="Adaptation & view controls">
+            ⚙ Controls ▾
+          </button>
+          <div id="controlsPopover" class="controls-popover hidden" role="menu">
+            <div class="popover-item">
+              <label for="initiativeSelect" class="popover-label" id="initiativeLabel">Co-Control Mode</label>
+              <div class="control-pill-group" id="initiativeGroup" title="Adaptation Initiative Mode">
+                <select id="initiativeSelect" class="compact-select">
+                  <option value="propose" id="optInitPropose">Co-Control: Propose</option>
+                  <option value="auto" id="optInitAuto">Co-Control: Auto</option>
+                  <option value="manual" id="optInitManual">Co-Control: Manual</option>
+                </select>
+              </div>
+            </div>
+            <div class="popover-row">
+              <button id="lockViewBtn" class="ghost-btn full-width" title="Lock current cognitive view against automatic or proposed shifts">
+                <span id="lockIcon">🔓</span> <span id="lockLabel">Unlocked</span>
+              </button>
+            </div>
+            <div class="popover-row">
+              <button id="undoShiftBtn" class="ghost-btn full-width" disabled title="Undo last interface transition">
+                ↩ Undo Shift
+              </button>
+            </div>
+            <div class="popover-divider"></div>
+            <div class="popover-row">
+              <button id="openProjectsBtn" class="ghost-btn full-width" data-action="open-projects-modal" title="Switch or manage saved SQLite workspaces">
+                🗂 Saved Projects
+              </button>
+            </div>
+            <div class="popover-row">
+              <button id="openTraceLogBtn" class="ghost-btn full-width" data-action="open-trace-modal" title="Inspect recorded data chain & export JSON">
+                📊 Trace Log
+              </button>
+            </div>
+          </div>
+        </div>
+
         <button id="langToggleBtn" class="ghost-btn lang-toggle-btn" title="Switch interface language">
           中文
         </button>
@@ -59,54 +86,91 @@
     <!-- Scenario Quick-Jump Bar (Optional helper for portfolio demo recording) -->
     <div id="scenarioDrawer" class="scenario-drawer hidden"></div>
 
-    <!-- Main Body: Adaptive Workspace (Left/Center) + Shared State Representation (Right) -->
+    <!-- Main Body: 3-Column Clean Layout (Left: Colleague Chat + Review | Center: Emergent Workspace | Right: Common Ground) -->
     <div class="workspace-grid" id="workspaceGrid">
-      <!-- Primary Adaptive Stage (Reconfigures across Diverge / Converge / Refine / Overview) -->
-      <main class="stage-container" id="stageContainer">
-        <div id="stageContent" class="stage-content"></div>
+      <!-- Left Column: Colleague Discussion & Proposal Review -->
+      <aside id="chatColleaguePanel" class="chat-colleague-panel" aria-label="AI Colleague Discussion">
+        <div class="chat-panel-header">
+          <div class="rep-header-titles">
+            <h2 class="rep-title" id="chatPanelTitle">协同讨论</h2>
+            <span class="rep-caption" id="chatPanelCaption">先讨论，再点「加入工作区」</span>
+          </div>
+        </div>
+        <div id="chatStream" class="chat-stream"></div>
 
-        <!-- Unified Multimodal Input Dock (Adapts placeholder, scope badge, and actions per state) -->
+        <!-- Unified Multimodal Input Dock inside Left Colleague Panel -->
         <section class="input-dock" id="inputDock">
           <div class="dock-context-row" id="dockContextRow"></div>
           <div id="attachedImagePreview" class="attached-image-preview hidden"></div>
           <div class="dock-main-row">
-            <button id="micBtn" class="mic-btn" title="Click to speak (Voice Input)">
-              <span class="mic-glyph">🎙</span>
-              <span id="micBtnLabel">Speak</span>
-            </button>
-            <button id="attachImgBtn" class="icon-btn" title="Attach image or whiteboard sketch">
-              🖼 Sketch
-            </button>
-            <input type="file" id="imageFileInput" accept="image/*" class="hidden" />
             <textarea
               id="promptInput"
               class="prompt-input"
               rows="2"
-              placeholder="Speak or type freely to capture raw ideas, upload a whiteboard sketch, or ask a question..."
+              placeholder="和 AI 像同事一样讨论想法、追问解法或提出修改…"
             ></textarea>
+          </div>
+          <div class="dock-compact-actions">
+            <div style="display:flex;gap:5px;align-items:center;">
+              <button id="micBtn" class="mic-btn compact-mic" title="Click to speak (Voice Input)">
+                <span class="mic-glyph">🎙</span>
+                <span id="micBtnLabel">Speak</span>
+              </button>
+              <button id="attachImgBtn" class="icon-btn" title="Attach image or whiteboard sketch">
+                🖼
+              </button>
+              <input type="file" id="imageFileInput" accept="image/*" class="hidden" />
+            </div>
             <button id="sendPromptBtn" class="primary-btn">Send</button>
           </div>
           <div class="dock-footer-row">
-            <span id="speechStatusText" class="muted-hint">Voice ready (Web Speech API · <button id="speechLangBtn" class="inline-link-btn">en-US</button>) · Or click <button id="loadSampleSketchBtn" class="inline-link-btn">attach sample whiteboard sketch</button></span>
-            <span id="llmBusyIndicator" class="busy-indicator hidden">Inferring cognitive state & updating workspace…</span>
+            <span id="speechStatusText" class="muted-hint">Voice ready</span>
+            <span id="llmBusyIndicator" class="busy-indicator hidden">Thinking…</span>
           </div>
         </section>
-      </main>
-
-      <!-- Isolated Side-Trip Drawer (Slides out alongside current context without polluting main history) -->
-      <aside id="sideTripDrawer" class="sidetrip-drawer hidden" aria-label="Side-trip Knowledge Branch"></aside>
-
-      <!-- Shared Representation Panel (RQ2a: Cognitive State Signal + Locked Commitments + Open Issues + Memory) -->
-      <aside id="sharedRepPanel" class="shared-rep-panel" aria-label="Shared Representation">
-        <div class="rep-header">
-          <div class="rep-header-titles">
-            <h2 class="rep-title" id="repTitle">Shared State</h2>
-            <span class="rep-caption" id="repCaption">Inspectable & co-editable</span>
-          </div>
-          <button id="toggleRepCollapseBtn" class="icon-btn small" title="Collapse or expand Shared Representation panel">⇥</button>
-        </div>
-        <div id="repBody" class="rep-body"></div>
       </aside>
+
+      <!-- Right Column: Unified Adaptive Common Ground Canvas (Morphs: Cards | Compare | Doc) -->
+      <main class="stage-container" id="stageContainer">
+        <div id="commonGroundBar" class="cg-bar hidden"></div>
+        <div id="commonGroundDrawer" class="cg-drawer hidden"></div>
+        <div id="stageContent" class="stage-content"></div>
+      </main>
+    </div>
+  </div>
+
+  <!-- Saved Projects Modal (SQLite Multi-Project Persistence) -->
+  <div id="projectsModal" class="trace-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="projectsModalTitle">
+    <div class="trace-modal" style="width:min(640px,94vw);">
+      <div class="trace-modal-header">
+        <div>
+          <h2 id="projectsModalTitle" class="trace-modal-title">Saved Projects</h2>
+          <span class="muted-hint">Auto-saved to SQLite · demo/data/traces.db</span>
+        </div>
+        <div class="trace-modal-actions">
+          <button class="primary-btn" data-action="load-blank">+ New Project</button>
+          <button class="tiny-icon-btn" data-action="close-projects-modal" title="Close">✕</button>
+        </div>
+      </div>
+      <div id="projectsModalBody" class="trace-modal-body"></div>
+    </div>
+  </div>
+
+  <!-- Trace Log Inspector Modal (Full Data Chain: Input -> Prompt -> Model Response -> Page Updates) -->
+  <div id="traceModal" class="trace-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="traceModalTitle">
+    <div class="trace-modal">
+      <div class="trace-modal-header">
+        <div>
+          <h2 id="traceModalTitle" class="trace-modal-title">Data Chain Trace Log</h2>
+          <span id="traceModalMeta" class="muted-hint">SQLite: demo/data/traces.db</span>
+        </div>
+        <div class="trace-modal-actions">
+          <button id="refreshTracesBtn" class="ghost-btn" data-action="refresh-traces">↻ Refresh</button>
+          <a id="exportTracesBtn" class="primary-btn" href="/api/traces/export" download>⬇ Export JSON</a>
+          <button id="closeTraceModalBtn" class="tiny-icon-btn" data-action="close-trace-modal" title="Close">✕</button>
+        </div>
+      </div>
+      <div id="traceModalBody" class="trace-modal-body"></div>
     </div>
   </div>
 
